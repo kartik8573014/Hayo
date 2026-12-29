@@ -1,0 +1,362 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Hayo - Voice Chat Room</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
+  <style>
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: #140826;
+      color: #fff;
+      display: flex;
+      justify-content: center;
+      min-height: 100vh;
+    }
+    .app-shell {
+      width: 100%;
+      max-width: 440px;
+      min-height: 100vh;
+      background: #f6f6fa;
+      color: #1f2937;
+      position: relative;
+      overflow-x: hidden;
+      padding-bottom: 70px;
+      box-shadow: 0 0 40px rgba(0,0,0,0.6);
+    }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+    /* Home Header */
+    .home-header {
+      background: linear-gradient(135deg, #4b1d52 0%, #8c2f4b 55%, #b65d3a 100%);
+      color: #fff;
+      padding: 14px 14px 10px;
+    }
+    .room-card {
+      position: relative;
+      border-radius: 12px;
+      overflow: hidden;
+      cursor: pointer;
+      box-shadow: 0 3px 10px rgba(0,0,0,0.12);
+      transition: transform 0.15s ease;
+    }
+    .room-card:active { transform: scale(0.97); }
+    .card-overlay {
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(to top, rgba(0,0,0,0.82) 0%, rgba(0,0,0,0.15) 45%, rgba(0,0,0,0.2) 100%);
+    }
+
+    /* Voice Room Background Themes */
+    .room-bg-purple {
+      background: radial-gradient(circle at top, #5b21b6 0%, #2e1065 45%, #0f0720 100%);
+    }
+    .room-bg-magenta {
+      background: radial-gradient(circle at top, #be185d 0%, #4a044e 50%, #14051f 100%);
+    }
+    .room-bg-midnight {
+      background: radial-gradient(circle at top, #1d4ed8 0%, #1e1b4b 50%, #090915 100%);
+    }
+
+    @keyframes pulse-ring {
+      0% { box-shadow: 0 0 0 0 rgba(236, 72, 153, 0.75); }
+      70% { box-shadow: 0 0 0 10px rgba(236, 72, 153, 0); }
+      100% { box-shadow: 0 0 0 0 rgba(236, 72, 153, 0); }
+    }
+    .speaking {
+      animation: pulse-ring 1.5s infinite;
+      border-color: #f472b6 !important;
+    }
+
+    @keyframes floatUp {
+      0% { transform: translateY(0) scale(0.8); opacity: 1; }
+      100% { transform: translateY(-180px) scale(1.4); opacity: 0; }
+    }
+    .float-emoji {
+      position: fixed;
+      bottom: 85px;
+      font-size: 28px;
+      pointer-events: none;
+      z-index: 60;
+      animation: floatUp 1.8s ease-out forwards;
+    }
+
+    @keyframes giftPop {
+      0% { transform: translate(-50%, -50%) scale(0.4); opacity: 0; }
+      25% { transform: translate(-50%, -50%) scale(1.1); opacity: 1; }
+      75% { transform: translate(-50%, -50%) scale(1); opacity: 1; }
+      100% { transform: translate(-50%, -65%) scale(0.8); opacity: 0; }
+    }
+    .gift-pop {
+      position: fixed;
+      top: 42%;
+      left: 50%;
+      z-index: 100;
+      pointer-events: none;
+      animation: giftPop 2.2s ease-out forwards;
+    }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+
+    <!-- ==================== HOME SCREEN VIEW ==================== -->
+    <div id="homeView">
+      <!-- Top Header -->
+      <div class="home-header">
+        <div class="flex items-center justify-between">
+          <div class="flex items-center gap-4 text-[15px] font-semibold">
+            <span class="opacity-75 cursor-pointer">People</span>
+            <span class="text-white text-[18px] font-extrabold relative">
+              Room
+              <span class="block h-0.5 w-6 bg-white rounded-full mx-auto mt-0.5"></span>
+            </span>
+            <span class="opacity-75 cursor-pointer">Game</span>
+            <span class="opacity-75 cursor-pointer">Explore</span>
+          </div>
+          <div class="flex items-center gap-3 text-lg">
+            <button onclick="openCreateModal()" title="Create Room" class="w-8 h-8 rounded-full bg-white/20 flex items-center justify-center hover:bg-white/30">
+              <i class="fa-solid fa-plus text-sm"></i>
+            </button>
+            <button onclick="alert('Search feature coming soon!')" class="w-8 h-8 rounded-full bg-white/20 flex items-center justify-center">
+              <i class="fa-solid fa-magnifying-glass text-sm"></i>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Category Tabs -->
+      <div class="bg-white px-3 py-2.5 flex items-center gap-4 overflow-x-auto no-scrollbar border-b border-gray-100 text-sm font-semibold text-gray-500">
+        <button class="cat-btn text-gray-900 font-bold border-b-2 border-gray-900 pb-0.5 whitespace-nowrap" onclick="filterRooms('All', this)">Hot</button>
+        <button class="cat-btn whitespace-nowrap" onclick="filterRooms('Party', this)">Joined</button>
+        <button class="cat-btn whitespace-nowrap" onclick="filterRooms('Talent Show', this)">Talent Show</button>
+        <button class="cat-btn whitespace-nowrap" onclick="filterRooms('Game', this)">Game</button>
+        <button class="cat-btn whitespace-nowrap" onclick="filterRooms('Dating', this)">Dating</button>
+        <button class="cat-btn whitespace-nowrap" onclick="filterRooms('Party', this)">Party</button>
+        <button class="cat-btn whitespace-nowrap" onclick="filterRooms('Family', this)">Family</button>
+        <button class="cat-btn whitespace-nowrap" onclick="filterRooms('All', this)">Others</button>
+      </div>
+
+      <!-- Wealth Banner -->
+      <div class="px-3 pt-3">
+        <div class="rounded-xl p-3 flex items-center justify-between text-white shadow-md"
+             style="background: linear-gradient(90deg, #9a4b1f 0%, #c97f27 50%, #5c2a0e 100%);">
+          <div class="flex items-center gap-2.5">
+            <div class="w-10 h-10 rounded-full bg-yellow-300/20 border border-yellow-200/40 flex items-center justify-center text-2xl">💎</div>
+            <div>
+              <div class="font-bold text-base leading-tight">Wealth Ranking</div>
+              <div class="text-[11px] text-yellow-100/90">Top Gifters &amp; Hosts This Week</div>
+            </div>
+          </div>
+          <div class="flex items-center -space-x-2">
+            <div class="w-8 h-8 rounded-full bg-gray-900 border-2 border-yellow-300 flex items-center justify-center text-[10px] font-bold">END</div>
+            <div class="w-9 h-9 rounded-full bg-emerald-700 border-2 border-yellow-300 flex items-center justify-center text-xs font-extrabold">S1</div>
+            <div class="w-8 h-8 rounded-full bg-amber-600 border-2 border-yellow-300 flex items-center justify-center text-xs">👑</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Featured Grid (Big Card + 2 Small) -->
+      <div class="px-3 pt-3 grid grid-cols-3 gap-2">
+        <div class="col-span-2 row-span-2 room-card h-56" onclick="enterRoom('Greedy Hayo Classes', 'Party', 64, 'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?w=600&q=80')">
+          <img src="https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?w=600&q=80" class="w-full h-full object-cover" />
+          <div class="card-overlay"></div>
+          <div class="absolute top-2 left-2 bg-yellow-400 text-black text-[10px] font-extrabold px-1.5 py-0.5 rounded">🏆 1</div>
+          <div class="absolute top-2 right-2 bg-black/55 text-white text-[10px] px-2 py-0.5 rounded-full flex items-center gap-1">
+            <i class="fa-solid fa-signal text-pink-400 text-[9px]"></i> 64
+          </div>
+          <div class="absolute bottom-2 left-2 right-2 text-white">
+            <div class="text-[11px] text-yellow-300 font-semibold">🔥 Hot Live Game</div>
+            <div class="font-bold text-sm truncate">Greedy Hayo Classes</div>
+          </div>
+        </div>
+
+        <div class="room-card h-[108px]" onclick="enterRoom('New User Welcome', 'Dating', 32, 'https://images.unsplash.com/photo-1529156069898-49953e39b3ac?w=400&q=80')">
+          <img src="https://images.unsplash.com/photo-1529156069898-49953e39b3ac?w=400&q=80" class="w-full h-full object-cover" />
+          <div class="card-overlay"></div>
+          <div class="absolute top-1.5 left-1.5 bg-sky-400 text-white text-[9px] font-bold px-1.5 py-0.5 rounded">2</div>
+          <div class="absolute top-1.5 right-1.5 bg-black/55 text-white text-[9px] px-1.5 py-0.5 rounded-full">32</div>
+          <div class="absolute bottom-1.5 left-1.5 right-1.5 text-white text-[10px] font-bold truncate">NEW USER WELCOME</div>
+        </div>
+
+        <div class="room-card h-[108px]" onclick="enterRoom('Padma Diamond Club', 'Party', 79, 'https://images.unsplash.com/photo-1492684223066-81342ee5ff30?w=400&q=80')">
+          <img src="https://images.unsplash.com/photo-1492684223066-81342ee5ff30?w=400&q=80" class="w-full h-full object-cover" />
+          <div class="card-overlay"></div>
+          <div class="absolute top-1.5 left-1.5 bg-amber-500 text-white text-[9px] font-bold px-1.5 py-0.5 rounded">3</div>
+          <div class="absolute top-1.5 right-1.5 bg-black/55 text-white text-[9px] px-1.5 py-0.5 rounded-full">79</div>
+          <div class="absolute bottom-1.5 left-1.5 right-1.5 text-white text-[10px] font-bold truncate">Padma Diamond</div>
+        </div>
+      </div>
+
+      <!-- Dynamic Room Cards Grid -->
+      <div id="roomGrid" class="px-3 pt-2.5 grid grid-cols-3 gap-2"></div>
+
+      <!-- CP Dating & Private Call Banners -->
+      <div class="px-3 pt-4 grid grid-cols-2 gap-2.5">
+        <div class="rounded-xl p-3 text-white flex items-center justify-between cursor-pointer shadow"
+             style="background: linear-gradient(135deg, #f43f5e, #fb7185);"
+             onclick="enterRoom('CP Dating Lounge', 'Dating', 937, 'https://images.unsplash.com/photo-1516589178581-6cd7833ae3b2?w=400&q=80')">
+          <div>
+            <div class="font-bold text-sm">CP Dating</div>
+            <div class="text-[10px] opacity-90">9376 online</div>
+          </div>
+          <span class="text-2xl">💞</span>
+        </div>
+        <div class="rounded-xl p-3 text-white flex items-center justify-between cursor-pointer shadow"
+             style="background: linear-gradient(135deg, #9333ea, #c084fc);"
+             onclick="enterRoom('Private Voice Call', 'Party', 412, 'https://images.unsplash.com/photo-1517841905240-472988babdf9?w=400&q=80')">
+          <div>
+            <div class="font-bold text-sm">Private Call</div>
+            <div class="text-[10px] opacity-90">Let's chat</div>
+          </div>
+          <span class="text-2xl">📞</span>
+        </div>
+      </div>
+
+      <!-- Topics -->
+      <div class="px-3 pt-4 pb-3">
+        <h3 class="font-bold text-gray-900 text-sm mb-2">Topic</h3>
+        <div class="flex flex-wrap gap-2 text-xs font-medium">
+          <span class="px-3 py-1 rounded-full bg-amber-100 text-amber-800 cursor-pointer" onclick="enterRoom('Cricket Adda', 'Game', 120)">cricket</span>
+          <span class="px-3 py-1 rounded-full bg-rose-100 text-rose-800 cursor-pointer" onclick="enterRoom('Talent Show Live', 'Talent Show', 88)">talent show</span>
+          <span class="px-3 py-1 rounded-full bg-sky-100 text-sky-800 cursor-pointer" onclick="enterRoom('New User Dating', 'Dating', 204)">new user dating</span>
+          <span class="px-3 py-1 rounded-full bg-purple-100 text-purple-800 cursor-pointer" onclick="enterRoom('Wedding Party', 'Party', 56)">wedding</span>
+          <span class="px-3 py-1 rounded-full bg-yellow-100 text-yellow-800 cursor-pointer" onclick="enterRoom('Music Box', 'Party', 91)">music</span>
+          <span class="px-3 py-1 rounded-full bg-emerald-100 text-emerald-800 cursor-pointer" onclick="enterRoom('Late Night Chat', 'Family', 310)">chat</span>
+        </div>
+      </div>
+
+      <!-- Bottom Navigation Bar -->
+      <div class="fixed bottom-0 w-full max-w-[440px] bg-white border-t border-gray-200 px-4 py-2 flex items-center justify-between text-[11px] font-semibold text-gray-500 z-40">
+        <button class="flex flex-col items-center text-rose-600" onclick="showHome()">
+          <i class="fa-solid fa-house text-lg mb-0.5"></i>
+          <span>Home</span>
+        </button>
+        <button class="flex flex-col items-center" onclick="alert('Square feed coming soon!')">
+          <i class="fa-solid fa-compass text-lg mb-0.5"></i>
+          <span>Square</span>
+        </button>
+        <button class="flex flex-col items-center -mt-4" onclick="openCreateModal()">
+          <div class="w-11 h-11 rounded-full bg-gradient-to-tr from-purple-600 to-pink-500 text-white flex items-center justify-center shadow-lg border-2 border-white">
+            <i class="fa-solid fa-microphone-lines text-lg"></i>
+          </div>
+          <span class="text-purple-700 mt-0.5">My Room</span>
+        </button>
+        <button class="flex flex-col items-center relative" onclick="alert('49 unread messages!')">
+          <span class="absolute -top-1 right-0 bg-red-500 text-white text-[9px] font-bold px-1 rounded-full">49</span>
+          <i class="fa-solid fa-comment-dots text-lg mb-0.5"></i>
+          <span>Message</span>
+        </button>
+        <button class="flex flex-col items-center" onclick="alert('Your Coins: ' + coins)">
+          <i class="fa-solid fa-crown text-lg mb-0.5"></i>
+          <span>Me</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- ==================== VOICE ROOM VIEW ==================== -->
+    <div id="roomView" class="hidden min-h-screen room-bg-purple text-white flex flex-col justify-between pb-2">
+      <!-- Top Bar -->
+      <div class="px-3 pt-3 pb-2 flex items-center justify-between">
+        <div class="flex items-center gap-2.5">
+          <button onclick="showHome()" class="w-8 h-8 rounded-full bg-white/10 flex items-center justify-center">
+            <i class="fa-solid fa-arrow-left text-sm"></i>
+          </button>
+          <div>
+            <div id="activeRoomTitle" class="font-bold text-sm leading-tight">Hayo Party Room</div>
+            <div class="text-[11px] text-purple-200 flex items-center gap-1.5">
+              <span id="activeRoomCat" class="bg-pink-500/30 text-pink-200 px-1.5 rounded text-[9px]">Party</span>
+              <span><i class="fa-solid fa-user-group text-[9px]"></i> <span id="activeRoomCount">64</span></span>
+            </div>
+          </div>
+        </div>
+        <div class="flex items-center gap-2">
+          <button onclick="cycleTheme()" title="Switch Theme" class="w-8 h-8 rounded-full bg-white/10 flex items-center justify-center text-yellow-300">
+            <i class="fa-solid fa-palette text-sm"></i>
+          </button>
+          <div class="bg-black/40 border border-yellow-400/40 rounded-full px-2.5 py-1 text-xs font-bold flex items-center gap-1 text-yellow-300">
+            🪙 <span id="coinBalance">2500</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- VIP Entry Banner -->
+      <div class="px-3 mb-2">
+        <div id="vipBanner" class="text-[11px] bg-gradient-to-r from-amber-500/30 via-pink-500/30 to-transparent border-l-2 border-yellow-300 px-2.5 py-1 rounded-r-full text-yellow-100">
+          ✨ VIP <b>Aarav</b> joined the room!
+        </div>
+      </div>
+
+      <!-- Host Seat (1 Big Centered) -->
+      <div class="flex flex-col items-center my-2">
+        <div class="relative">
+          <div class="w-20 h-20 rounded-full border-2 border-yellow-400 overflow-hidden speaking bg-purple-900 flex items-center justify-center cursor-pointer" onclick="alert('Host: Hayo King 👑')">
+            <img src="https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=200&q=80" class="w-full h-full object-cover" />
+          </div>
+          <span class="absolute -top-2 left-1/2 -translate-x-1/2 bg-yellow-400 text-black text-[9px] font-extrabold px-2 py-0.5 rounded-full shadow">
+            HOST
+          </span>
+        </div>
+        <div class="text-xs font-semibold mt-1.5 text-yellow-200">Hayo King</div>
+      </div>
+
+      <!-- 8 Voice Seats (4x2 Grid) -->
+      <div id="seatsGrid" class="grid grid-cols-4 gap-y-4 gap-x-2 px-4 my-2"></div>
+
+      <!-- Live Chat Box -->
+      <div class="flex-1 px-3 mt-2 overflow-y-auto max-h-48 no-scrollbar space-y-1.5" id="chatBox"></div>
+
+      <!-- Bottom Room Controls -->
+      <div class="px-3 pt-2 pb-3 flex items-center gap-2">
+        <form onsubmit="sendMessage(event)" class="flex-1 flex items-center bg-black/40 border border-white/15 rounded-full px-3 py-1.5">
+          <input id="chatInput" type="text" placeholder="Say hi..." class="bg-transparent text-xs text-white placeholder-purple-200/70 outline-none flex-1" />
+          <button type="submit" class="text-pink-400 font-bold text-xs pl-2"><i class="fa-solid fa-paper-plane"></i></button>
+        </form>
+        <button id="micBtn" onclick="toggleMic()" class="w-9 h-9 rounded-full bg-white/15 flex items-center justify-center text-white">
+          <i class="fa-solid fa-microphone-slash text-sm"></i>
+        </button>
+        <button onclick="spawnEmoji('❤️')" class="w-9 h-9 rounded-full bg-pink-500/30 border border-pink-400/40 flex items-center justify-center text-base">❤️</button>
+        <button onclick="openGiftModal()" class="w-9 h-9 rounded-full bg-gradient-to-tr from-amber-400 to-pink-500 text-white flex items-center justify-center shadow-lg">
+          <i class="fa-solid fa-gift text-sm"></i>
+        </button>
+      </div>
+    </div>
+
+    <!-- ==================== CREATE ROOM MODAL ==================== -->
+    <div id="createModal" class="hidden fixed inset-0 bg-black/70 z-50 flex items-center justify-center p-4">
+      <div class="bg-white text-gray-900 rounded-2xl w-full max-w-xs p-5 shadow-2xl">
+        <h3 class="font-bold text-lg mb-3">Create New Room</h3>
+        <input id="newRoomName" type="text" placeholder="Room Title (e.g. Masti Adda)" class="w-full border rounded-lg px-3 py-2 text-sm mb-3 outline-none focus:border-purple-500" />
+        <select id="newRoomCat" class="w-full border rounded-lg px-3 py-2 text-sm mb-4 outline-none">
+          <option value="Party">Party</option>
+          <option value="Dating">Dating</option>
+          <option value="Game">Game</option>
+          <option value="Talent Show">Talent Show</option>
+          <option value="Family">Family</option>
+        </select>
+        <div class="flex gap-2">
+          <button onclick="closeCreateModal()" class="flex-1 py-2 rounded-lg bg-gray-100 text-sm font-semibold">Cancel</button>
+          <button onclick="createAndEnterRoom()" class="flex-1 py-2 rounded-lg bg-gradient-to-r from-purple-600 to-pink-500 text-white text-sm font-semibold">Launch</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==================== GIFT MODAL ==================== -->
+    <div id="giftModal" class="hidden fixed inset-0 bg-black/60 z-50 flex items-end justify-center">
+      <div class="bg-[#1b0b33] text-white w-full max-w-[440px] rounded-t-2xl p-4 border-t border-purple-500/40">
+        <div class="flex items-center justify-between mb-3">
+          <span class="font-bold text-sm">🎁 Send Virtual Gift</span>
+          <button onclick="closeGiftModal()" class="text-purple-200 text-sm"><i class="fa-solid fa-xmark"></i></button>
+        </div>
+        <div class="grid grid-cols-4 gap-2 text-center">
+          <button onclick="sendGift('🌹', 'Rose', 10)" class="p-2.5 rounded-xl bg-white/10 hover:bg-pink-500/30 transition">
+            <div class="text-2xl">🌹</div><div class="text-[11px] font-semibold mt-1">Rose</div><div class="text-[10px] text-yellow-300">🪙 10</div>
+          </button>
+          <button onclick="sendGift('💖', 'Heart', 50)" class="p-2.5 rounded-xl bg-white/10 hover:bg-pink-500/30 transition">
+            <div class="text-2xl">💖</div><div class="text-[11px] font-semibold mt-1">Heart</div><div class="text-[10px] text-yellow-300">🪙 50</div>
+   
