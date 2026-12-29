@@ -1,0 +1,748 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Hayo - Voice Chat</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      min-height: 100vh;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: #f6f6fa;
+      color: #1f2937;
+      overflow-x: hidden;
+    }
+    .app-shell { width: 100%; min-height: 100vh; background: #f6f6fa; padding-bottom: 84px; }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+    .home-header {
+      background: linear-gradient(135deg, #5a1d3b 0%, #9b2c4b 55%, #c76238 100%);
+      color: #fff;
+      padding: 12px 14px;
+      position: sticky;
+      top: 0;
+      z-index: 30;
+    }
+    .room-card {
+      position: relative;
+      border-radius: 10px;
+      overflow: hidden;
+      cursor: pointer;
+      border: 2px solid #f59e0b;
+      background: #2e1065;
+      box-shadow: 0 3px 10px rgba(0,0,0,0.12);
+    }
+    .room-card:active { transform: scale(0.97); }
+    .card-overlay {
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(to top, rgba(0,0,0,0.85) 0%, rgba(0,0,0,0.12) 55%, rgba(0,0,0,0.22) 100%);
+    }
+    .room-bg-purple { background: radial-gradient(circle at top, #5b21b6 0%, #2e1065 48%, #0f0720 100%); }
+    .room-bg-magenta { background: radial-gradient(circle at top, #be185d 0%, #4a044e 52%, #14051f 100%); }
+    .room-bg-midnight { background: radial-gradient(circle at top, #1d4ed8 0%, #1e1b4b 52%, #090915 100%); }
+
+    @keyframes pulse-ring {
+      0% { box-shadow: 0 0 0 0 rgba(244, 114, 182, 0.8); }
+      70% { box-shadow: 0 0 0 10px rgba(244, 114, 182, 0); }
+      100% { box-shadow: 0 0 0 0 rgba(244, 114, 182, 0); }
+    }
+    .speaking { animation: pulse-ring 1.5s infinite; border-color: #f472b6 !important; }
+
+    @keyframes floatUp {
+      0% { transform: translateY(0) scale(0.85); opacity: 1; }
+      100% { transform: translateY(-190px) scale(1.45); opacity: 0; }
+    }
+    .float-emoji {
+      position: fixed;
+      bottom: 92px;
+      font-size: 30px;
+      pointer-events: none;
+      z-index: 80;
+      animation: floatUp 1.7s ease-out forwards;
+    }
+    @keyframes giftPop {
+      0% { transform: translate(-50%, -50%) scale(0.4); opacity: 0; }
+      25% { transform: translate(-50%, -50%) scale(1.12); opacity: 1; }
+      75% { transform: translate(-50%, -50%) scale(1); opacity: 1; }
+      100% { transform: translate(-50%, -68%) scale(0.85); opacity: 0; }
+    }
+    .gift-pop {
+      position: fixed;
+      top: 42%;
+      left: 50%;
+      z-index: 120;
+      pointer-events: none;
+      animation: giftPop 2.1s ease-out forwards;
+    }
+    .toast-box {
+      position: fixed;
+      top: 66px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: rgba(17, 24, 39, 0.94);
+      color: #fff;
+      padding: 8px 14px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      z-index: 160;
+      white-space: nowrap;
+    }
+  </style>
+</head>
+<body>
+  <!-- Toast -->
+  <div id="toast" class="toast-box hidden"></div>
+
+  <!-- AUTH / LOGIN SCREEN -->
+  <div id="authView" class="fixed inset-0 z-50 flex flex-col items-center justify-center px-5"
+       style="background: linear-gradient(155deg, #2e1065 0%, #6b1d4f 52%, #b45309 100%);">
+    <div class="w-full max-w-sm bg-white/95 backdrop-blur rounded-3xl p-6 shadow-2xl">
+      <div class="text-center mb-5">
+        <div class="w-16 h-16 mx-auto rounded-2xl bg-gradient-to-tr from-purple-700 to-pink-500 text-white flex items-center justify-center text-3xl shadow-lg mb-2.5">
+          <i class="fa-solid fa-microphone-lines"></i>
+        </div>
+        <h1 class="text-2xl font-extrabold text-gray-900">Hayo</h1>
+        <p class="text-xs text-gray-500 mt-0.5">Voice Chat &amp; Live Party Rooms</p>
+      </div>
+
+      <!-- Login / Sign Up Switch -->
+      <div class="grid grid-cols-2 bg-gray-100 rounded-xl p-1 mb-4 text-xs font-bold">
+        <button id="authTabLogin" onclick="switchAuthMode('login')" class="py-2 rounded-lg bg-white text-purple-700 shadow-sm">Login</button>
+        <button id="authTabSignup" onclick="switchAuthMode('signup')" class="py-2 rounded-lg text-gray-500">Sign Up</button>
+      </div>
+
+      <form id="authForm" onsubmit="handleAuthSubmit(event)" class="space-y-3">
+        <div id="signupNameWrap" class="hidden">
+          <label class="block text-[11px] font-bold text-gray-600 mb-1">Username</label>
+          <input id="authUsername" type="text" placeholder="e.g. Kartik Raj"
+                 class="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 bg-gray-50 text-sm outline-none focus:border-purple-600" />
+        </div>
+        <div>
+          <label class="block text-[11px] font-bold text-gray-600 mb-1">Email</label>
+          <input id="authEmail" type="email" required placeholder="you@example.com"
+                 class="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 bg-gray-50 text-sm outline-none focus:border-purple-600" />
+        </div>
+        <div>
+          <label class="block text-[11px] font-bold text-gray-600 mb-1">Password</label>
+          <div class="relative">
+            <input id="authPassword" type="password" required minlength="6" placeholder="Min 6 characters"
+                   class="w-full px-3.5 py-2.5 pr-10 rounded-xl border border-gray-200 bg-gray-50 text-sm outline-none focus:border-purple-600" />
+            <button type="button" onclick="togglePassword()" class="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400">
+              <i id="pwEyeIcon" class="fa-regular fa-eye"></i>
+            </button>
+          </div>
+        </div>
+
+        <div id="authMsg" class="hidden text-xs font-semibold px-3 py-2 rounded-xl bg-rose-50 text-rose-700 border border-rose-200"></div>
+
+        <button id="authSubmitBtn" type="submit"
+                class="w-full py-3 rounded-xl bg-gradient-to-r from-purple-700 to-pink-600 text-white font-bold text-sm shadow-md active:scale-[0.99]">
+          Login to Hayo
+        </button>
+      </form>
+
+      <div class="flex items-center gap-3 my-4">
+        <div class="flex-1 h-px bg-gray-200"></div>
+        <span class="text-[10px] font-bold text-gray-400 uppercase">OR</span>
+        <div class="flex-1 h-px bg-gray-200"></div>
+      </div>
+
+      <button onclick="loginAsGuest()" id="guestBtn"
+              class="w-full py-2.5 rounded-xl border border-gray-200 bg-white text-gray-700 font-bold text-sm flex items-center justify-center gap-2 hover:bg-gray-50 active:scale-[0.99]">
+        <i class="fa-solid fa-user-secret text-purple-600"></i>
+        <span>Continue as Guest</span>
+      </button>
+    </div>
+    <p class="text-[11px] text-white/75 mt-4">Powered by Supabase Auth</p>
+  </div>
+
+  <!-- MAIN APP -->
+  <div id="appShell" class="app-shell hidden">
+    <!-- Supabase Connection Status Bar -->
+    <div id="sbStatusBar" class="px-3 py-1.5 text-[11px] font-semibold bg-amber-50 text-amber-900 border-b border-amber-200 flex items-center justify-between">
+      <span id="sbStatusText">Supabase: Connecting...</span>
+      <span id="sbRoleBadge" class="px-2 py-0.5 rounded-full bg-gray-200 text-gray-800 text-[10px]">user</span>
+    </div>
+
+    <!-- 1. HOME / LOBBY -->
+    <div id="homeView">
+      <div class="home-header">
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center gap-4 text-[15px] font-semibold overflow-x-auto no-scrollbar">
+            <button data-top="People" class="top-tab opacity-80 whitespace-nowrap" onclick="switchTopTab('People', this)">People</button>
+            <button data-top="Room" class="top-tab text-white text-[18px] font-extrabold relative whitespace-nowrap" onclick="switchTopTab('Room', this)">
+              Room <span class="block h-0.5 w-6 bg-white rounded-full mx-auto mt-0.5"></span>
+            </button>
+            <button data-top="Game" class="top-tab opacity-80 whitespace-nowrap" onclick="switchTopTab('Game', this)">Game</button>
+            <button data-top="Explore" class="top-tab opacity-80 whitespace-nowrap" onclick="switchTopTab('Explore', this)">Explore</button>
+          </div>
+          <div class="flex items-center gap-2 shrink-0">
+            <button onclick="openCreateSheet()" class="w-8 h-8 rounded-full bg-white/20 flex items-center justify-center"><i class="fa-solid fa-plus text-sm"></i></button>
+            <button onclick="toggleSearchBar()" class="w-8 h-8 rounded-full bg-white/20 flex items-center justify-center"><i class="fa-solid fa-magnifying-glass text-sm"></i></button>
+          </div>
+        </div>
+        <div id="searchWrap" class="hidden mt-2.5 flex items-center bg-black/25 rounded-full px-3 py-1.5 gap-2">
+          <i class="fa-solid fa-magnifying-glass text-xs text-white/80"></i>
+          <input id="searchInput" type="text" oninput="renderRooms()" placeholder="Search room or tag..." class="bg-transparent text-xs text-white placeholder-white/70 outline-none flex-1" />
+          <button onclick="clearSearch()" class="text-xs text-white/80"><i class="fa-solid fa-xmark"></i></button>
+        </div>
+      </div>
+
+      <div class="bg-white px-3 py-2.5 flex items-center gap-4 overflow-x-auto no-scrollbar border-b border-gray-100 text-sm font-semibold text-gray-500">
+        <button class="cat-btn text-gray-900 font-bold border-b-2 border-gray-900 pb-0.5 whitespace-nowrap" onclick="filterRooms('All', this)">Hot</button>
+        <button class="cat-btn whitespace-nowrap" onclick="filterRooms('Joined', this)">Joined</button>
+        <button class="cat-btn whitespace-nowrap" onclick="filterRooms('Talent Show', this)">Talent Show</button>
+        <button class="cat-btn whitespace-nowrap" onclick="filterRooms('Game', this)">Game</button>
+        <button class="cat-btn whitespace-nowrap" onclick="filterRooms('Dating', this)">Dating</button>
+        <button class="cat-btn whitespace-nowrap" onclick="filterRooms('Party', this)">Party</button>
+        <button class="cat-btn whitespace-nowrap" onclick="filterRooms('Family', this)">Family</button>
+        <button class="cat-btn whitespace-nowrap" onclick="filterRooms('Others', this)">Others</button>
+      </div>
+
+      <!-- Wealth Banner -->
+      <div class="px-3 pt-2.5">
+        <div onclick="openModal('leaderModal')" class="rounded-xl px-3.5 py-2.5 flex items-center justify-between text-white shadow cursor-pointer"
+             style="background: linear-gradient(90deg, #7c2d12 0%, #c27824 55%, #5c2a0e 100%);">
+          <div class="flex items-center gap-2.5">
+            <span class="text-2xl">💎</span>
+            <span class="font-bold text-base">Wealth</span>
+          </div>
+          <div class="flex items-center -space-x-1.5 text-[10px] font-bold">
+            <div class="w-7 h-7 rounded-full bg-gray-900 border-2 border-amber-300 flex items-center justify-center">END</div>
+            <div class="w-8 h-8 rounded-full bg-emerald-700 border-2 border-amber-300 flex items-center justify-center">S1</div>
+            <div class="w-7 h-7 rounded-full bg-amber-600 border-2 border-amber-300 flex items-center justify-center">👑</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Featured Grid -->
+      <div class="px-3 pt-2.5 grid grid-cols-3 gap-2">
+        <div class="col-span-2 row-span-2 room-card h-56" onclick="enterRoomById('featured-1')">
+          <img src="https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?w=600&q=80" onerror="setFallbackImg(this,'VIP')" class="w-full h-full object-cover" />
+          <div class="card-overlay"></div>
+          <div class="absolute top-1.5 left-1.5 bg-amber-400 text-black text-[10px] font-extrabold px-1.5 py-0.5 rounded">1</div>
+          <div class="absolute top-1.5 right-1.5 bg-black/60 text-white text-[10px] px-2 py-0.5 rounded-full">64</div>
+          <div class="absolute bottom-2 left-2 right-2 text-white">
+            <div class="text-[10px] text-amber-300 font-bold">🔥 ANGEL 4.0 AGENCY</div>
+            <div class="font-bold text-sm truncate">Greedy Hayo Classes</div>
+          </div>
+        </div>
+        <div class="room-card h-[108px]" onclick="enterRoomById('featured-2')">
+          <img src="https://images.unsplash.com/photo-1529156069898-49953e39b3ac?w=400&q=80" onerror="setFallbackImg(this,'VS')" class="w-full h-full object-cover" />
+          <div class="card-overlay"></div>
+          <div class="absolute top-1 left-1 bg-sky-400 text-white text-[9px] font-bold px-1.5 rounded">2</div>
+          <div class="absolute top-1 right-1 bg-black/60 text-white text-[9px] px-1.5 rounded-full">25</div>
+          <div class="absolute bottom-1.5 left-1.5 right-1.5 text-white text-[10px] font-bold truncate">NEW USER WELCOME</div>
+        </div>
+        <div class="room-card h-[108px]" onclick="enterRoomById('featured-3')">
+          <img src="https://images.unsplash.com/photo-1492684223066-81342ee5ff30?w=400&q=80" onerror="setFallbackImg(this,'SHOW')" class="w-full h-full object-cover" />
+          <div class="card-overlay"></div>
+          <div class="absolute top-1 left-1 bg-amber-500 text-white text-[9px] font-bold px-1.5 rounded">3</div>
+          <div class="absolute top-1 right-1 bg-black/60 text-white text-[9px] px-1.5 rounded-full">168</div>
+          <div class="absolute bottom-1.5 left-1.5 right-1.5 text-white text-[10px] font-bold truncate">LAPKU START SHOW</div>
+        </div>
+      </div>
+
+      <!-- 3-Column Rooms Grid -->
+      <div id="roomGrid" class="px-3 pt-2.5 grid grid-cols-3 gap-2"></div>
+
+      <!-- CP Dating & Private Call -->
+      <div class="px-3 pt-3.5 grid grid-cols-2 gap-2.5">
+        <div class="rounded-xl p-3 text-white flex items-center justify-between cursor-pointer shadow"
+             style="background: linear-gradient(135deg, #f43f5e, #fb7185);"
+             onclick="enterRoomById('cp-dating')">
+          <div><div class="font-bold text-sm">CP Dating</div><div class="text-[10px] opacity-90">8325 are online</div></div>
+          <span class="text-2xl">💞</span>
+        </div>
+        <div class="rounded-xl p-3 text-white flex items-center justify-between cursor-pointer shadow"
+             style="background: linear-gradient(135deg, #9333ea, #c084fc);"
+             onclick="enterRoomById('private-call')">
+          <div><div class="font-bold text-sm">Private Call</div><div class="text-[10px] opacity-90">Let's chat</div></div>
+          <span class="text-2xl">📞</span>
+        </div>
+      </div>
+
+      <!-- Topics -->
+      <div class="px-3 pt-3.5 pb-2">
+        <h3 class="font-bold text-gray-900 text-sm mb-2">Topic</h3>
+        <div class="flex flex-wrap gap-2 text-xs font-medium">
+          <button class="px-3 py-1 rounded-full bg-amber-100 text-amber-800" onclick="enterRoom('Cricket Adda','Game',120)">cricket</button>
+          <button class="px-3 py-1 rounded-full bg-rose-100 text-rose-800" onclick="enterRoom('Talent Show Live','Talent Show',88)">talent show</button>
+          <button class="px-3 py-1 rounded-full bg-sky-100 text-sky-800" onclick="enterRoom('New User Dating','Dating',204)">new user dating</button>
+          <button class="px-3 py-1 rounded-full bg-purple-100 text-purple-800" onclick="enterRoom('Wedding Party','Party',56)">wedding</button>
+          <button class="px-3 py-1 rounded-full bg-yellow-100 text-yellow-800" onclick="enterRoom('Box Party','Party',91)">box</button>
+          <button class="px-3 py-1 rounded-full bg-pink-100 text-pink-800" onclick="enterRoom('Diwali Masti','Family',310)">Diwali</button>
+          <button class="px-3 py-1 rounded-full bg-emerald-100 text-emerald-800" onclick="enterRoom('Punjabi Room','Others',74)">punjabi room</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 2. SQUARE -->
+    <div id="squareView" class="hidden min-h-screen bg-white">
+      <div class="bg-white px-4 py-3 border-b border-gray-100 flex items-center justify-between sticky top-0 z-20">
+        <div class="flex items-center gap-5 text-base font-bold">
+          <button id="sq-follow" class="text-gray-400" onclick="switchSquareTab('Follow')">Follow</button>
+          <button id="sq-rec" class="text-gray-900 border-b-2 border-gray-900 pb-0.5" onclick="switchSquareTab('Recommend')">Recommend</button>
+        </div>
+        <div class="flex items-center gap-3 text-gray-700">
+          <button onclick="showNav('message')"><i class="fa-regular fa-bell text-lg"></i></button>
+          <button onclick="openCreateSheet()"><i class="fa-solid fa-camera text-lg"></i></button>
+        </div>
+      </div>
+      <div class="px-3 pt-3">
+        <div class="flex items-center justify-between mb-2">
+          <span class="font-bold text-sm">Recommended</span>
+          <button onclick="showToast('More topics soon')" class="text-xs text-gray-400">More &gt;</button>
+        </div>
+        <div class="flex gap-2.5 overflow-x-auto no-scrollbar pb-2">
+          <div class="min-w-[132px] bg-gray-50 rounded-xl p-1.5 border border-gray-100">
+            <div class="grid grid-cols-2 gap-1 rounded-lg overflow-hidden h-20 mb-1">
+              <img src="https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=180&q=80" class="w-full h-full object-cover" />
+              <img src="https://images.unsplash.com/photo-1524504388940-b1c1722653e1?w=180&q=80" class="w-full h-full object-cover" />
+              <img src="https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=180&q=80" class="w-full h-full object-cover" />
+              <img src="https://images.unsplash.com/photo-1517841905240-472988babdf9?w=180&q=80" class="w-full h-full object-cover" />
+            </div>
+            <div class="text-[11px] font-bold truncate"># selfie</div>
+            <div class="text-[10px] text-gray-400">467.2k <span class="bg-rose-500 text-white px-1 rounded text-[9px]">hot</span></div>
+          </div>
+          <div class="min-w-[132px] bg-gray-50 rounded-xl p-1.5 border border-gray-100">
+            <div class="grid grid-cols-2 gap-1 rounded-lg overflow-hidden h-20 mb-1">
+              <img src="https://images.unsplash.com/photo-1508700115892-45ecd05ae2ad?w=180&q=80" class="w-full h-full object-cover" />
+              <img src="https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=180&q=80" class="w-full h-full object-cover" />
+              <img src="https://images.unsplash.com/photo-1492684223066-81342ee5ff30?w=180&q=80" class="w-full h-full object-cover" />
+              <img src="https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?w=180&q=80" class="w-full h-full object-cover" />
+            </div>
+            <div class="text-[11px] font-bold truncate"># Mood___</div>
+            <div class="text-[10px] text-gray-400">541.5k <span class="bg-rose-500 text-white px-1 rounded text-[9px]">hot</span></div>
+          </div>
+        </div>
+      </div>
+      <div id="squareFeed" class="p-3 space-y-4"></div>
+    </div>
+
+    <!-- 4. MESSAGE -->
+    <div id="messageView" class="hidden min-h-screen bg-white">
+      <div class="px-4 py-3 border-b border-gray-100 flex items-center justify-between sticky top-0 bg-white z-20">
+        <span class="font-extrabold text-xl text-gray-900">Message</span>
+        <button onclick="markAllRead()" class="text-xs font-semibold text-purple-700">Mark Read</button>
+      </div>
+      <div class="grid grid-cols-4 gap-2 px-3 py-4 text-center border-b border-gray-100">
+        <button onclick="showToast('Activity feed')" class="flex flex-col items-center gap-1.5">
+          <div class="w-12 h-12 rounded-full bg-amber-400 text-white flex items-center justify-center text-lg"><i class="fa-solid fa-bullhorn"></i></div>
+          <span class="text-[11px] font-medium text-gray-700">Activity</span>
+        </button>
+        <button onclick="showToast('Friend requests')" class="flex flex-col items-center gap-1.5">
+          <div class="w-12 h-12 rounded-full bg-sky-500 text-white flex items-center justify-center text-lg"><i class="fa-solid fa-user-plus"></i></div>
+          <span class="text-[11px] font-medium text-gray-700">Friend Request</span>
+        </button>
+        <button onclick="showToast('Family & CR News')" class="flex flex-col items-center gap-1.5">
+          <div class="w-12 h-12 rounded-full bg-indigo-500 text-white flex items-center justify-center text-lg"><i class="fa-solid fa-shield-halved"></i></div>
+          <span class="text-[11px] font-medium text-gray-700">Family&amp;CR News</span>
+        </button>
+        <button onclick="showToast('Couple Assistant')" class="flex flex-col items-center gap-1.5">
+          <div class="w-12 h-12 rounded-full bg-rose-500 text-white flex items-center justify-center text-lg"><i class="fa-solid fa-heart-pulse"></i></div>
+          <span class="text-[11px] font-medium text-gray-700">Couple Assistant</span>
+        </button>
+      </div>
+      <div id="msgList" class="divide-y divide-gray-100"></div>
+    </div>
+
+    <!-- 5. ME / PROFILE -->
+    <div id="profileView" class="hidden min-h-screen bg-[#f6f6fa]">
+      <div class="relative text-white px-4 pt-4 pb-5" style="background: linear-gradient(135deg, #5c2d16 0%, #854d27 50%, #3b1d0e 100%);">
+        <div class="flex items-center justify-between mb-3">
+          <span id="profileTypeBadge" class="text-xs bg-black/35 px-2.5 py-1 rounded-full">Member</span>
+          <button onclick="showToast('Edit profile')" class="text-white/90"><i class="fa-regular fa-pen-to-square text-lg"></i></button>
+        </div>
+        <div class="flex items-center gap-3">
+          <div id="profileAvatar" class="w-16 h-16 rounded-full bg-purple-700 border-2 border-amber-300 flex items-center justify-center text-2xl font-extrabold">K</div>
+          <div class="min-w-0">
+            <div id="profileUsername" class="font-extrabold text-lg truncate">Kartik Raj</div>
+            <div id="profileEmail" class="text-[11px] text-white/80 truncate">guest@hayo.app</div>
+            <div id="profileUid" class="text-xs text-amber-200">ID: 8573014</div>
+          </div>
+        </div>
+        <div class="grid grid-cols-4 text-center mt-4 text-xs">
+          <div><div class="font-extrabold text-sm">0</div><div class="opacity-80">Friends</div></div>
+          <div><div class="font-extrabold text-sm">0</div><div class="opacity-80">Following</div></div>
+          <div><div class="font-extrabold text-sm">0</div><div class="opacity-80">Fans</div></div>
+          <div><div class="font-extrabold text-sm">3</div><div class="opacity-80">Visitors</div></div>
+        </div>
+      </div>
+
+      <div class="px-3 pt-3 grid grid-cols-2 gap-2.5">
+        <div class="rounded-xl p-3.5 bg-sky-100/80 border border-sky-200 flex items-center justify-between">
+          <div>
+            <div class="text-xs font-bold text-gray-800">My Account</div>
+            <div class="text-lg font-extrabold text-sky-700 mt-1">💎 <span id="profileDiamonds">2500</span></div>
+          </div>
+          <button onclick="topUpDiamonds()" class="text-[11px] bg-sky-600 text-white px-2.5 py-1 rounded-full font-bold">+500</button>
+        </div>
+        <div class="rounded-xl p-3.5 bg-rose-100/80 border border-rose-200 flex items-center justify-between">
+          <div>
+            <div class="text-xs font-bold text-gray-800">My Ruby</div>
+            <div class="text-lg font-extrabold text-rose-600 mt-1">♦ <span id="profileRuby">0</span></div>
+          </div>
+          <button onclick="topUpRuby()" class="text-[11px] bg-rose-600 text-white px-2.5 py-1 rounded-full font-bold">+100</button>
+        </div>
+      </div>
+
+      <div class="px-3 pt-3">
+        <div class="bg-white rounded-2xl p-4 grid grid-cols-4 gap-y-4 text-center shadow-sm text-xs font-medium text-gray-700">
+          <button onclick="showToast('VIP Center')" class="flex flex-col items-center gap-1"><span class="text-xl">👑</span><span>VIP</span></button>
+          <button onclick="showToast('Store')" class="flex flex-col items-center gap-1"><span class="text-xl">🛍️</span><span>Store</span></button>
+          <button onclick="showToast('Backpack')" class="flex flex-col items-center gap-1"><span class="text-xl">🎒</span><span>Backpack</span></button>
+          <button onclick="showToast('Tasks')" class="flex flex-col items-center gap-1"><span class="text-xl">📋</span><span>Task</span></button>
+          <button id="adminEntryBtn" onclick="openAdminHook()" class="hidden flex-col items-center gap-1 text-purple-700 font-bold"><span class="text-xl">🛡️</span><span>Admin</span></button>
+          <button onclick="signOutHayo()" class="flex flex-col items-center gap-1 text-rose-600 font-semibold"><span class="text-xl">🚪</span><span>Logout</span></button>
+        </div>
+      </div>
+    </div>
+
+    <!-- BOTTOM NAV -->
+    <nav id="bottomNav" class="fixed bottom-0 left-0 right-0 bg-white border-t border-gray-200 px-2 py-1.5 flex items-center justify-around z-40">
+      <button data-nav="home" class="nav-btn flex flex-col items-center text-gray-900 font-bold text-[11px]" onclick="showNav('home')">
+        <i class="fa-solid fa-house text-lg mb-0.5"></i><span>Room</span>
+      </button>
+      <button data-nav="square" class="nav-btn flex flex-col items-center text-gray-400 font-medium text-[11px]" onclick="showNav('square')">
+        <i class="fa-regular fa-compass text-lg mb-0.5"></i><span>Square</span>
+      </button>
+      <button onclick="openCreateMyRoom()" class="flex flex-col items-center -mt-4">
+        <div class="w-12 h-12 rounded-full bg-gradient-to-tr from-purple-700 to-pink-500 text-white flex items-center justify-center shadow-lg border-4 border-white">
+          <i class="fa-solid fa-microphone text-lg"></i>
+        </div>
+      </button>
+      <button data-nav="message" class="nav-btn flex flex-col items-center text-gray-400 font-medium text-[11px]" onclick="showNav('message')">
+        <i class="fa-regular fa-comment-dots text-lg mb-0.5"></i><span>Message</span>
+      </button>
+      <button data-nav="profile" class="nav-btn flex flex-col items-center text-gray-400 font-medium text-[11px]" onclick="showNav('profile')">
+        <i class="fa-regular fa-user text-lg mb-0.5"></i><span>Me</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- Supabase Auth & Profile Sync Script -->
+  <script>
+    const SUPABASE_URL = "https://pmnxyynetqkzkoupsjav.supabase.co";
+    const SUPABASE_ANON_KEY = "sb_publishable_6Xwxum-jmEEjXv1jwufJWg_9u-25ZjG";
+    const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+    let authMode = "login";
+    let currentUser = null;
+    let currentProfile = null;
+    let currentCategory = "All";
+
+    function showToast(msg) {
+      const el = document.getElementById("toast");
+      el.textContent = msg;
+      el.classList.remove("hidden");
+      clearTimeout(window.__toastTimer);
+      window.__toastTimer = setTimeout(() => el.classList.add("hidden"), 2200);
+    }
+
+    function setAuthMsg(msg, isSuccess = false) {
+      const el = document.getElementById("authMsg");
+      el.textContent = msg;
+      el.classList.remove("hidden");
+      el.className = isSuccess
+        ? "text-xs font-semibold px-3 py-2 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200"
+        : "text-xs font-semibold px-3 py-2 rounded-xl bg-rose-50 text-rose-700 border border-rose-200";
+    }
+
+    function clearAuthMsg() {
+      document.getElementById("authMsg").classList.add("hidden");
+    }
+
+    function switchAuthMode(mode) {
+      authMode = mode;
+      clearAuthMsg();
+      const isSignup = mode === "signup";
+      document.getElementById("signupNameWrap").classList.toggle("hidden", !isSignup);
+      document.getElementById("authTabLogin").className = !isSignup
+        ? "py-2 rounded-lg bg-white text-purple-700 shadow-sm"
+        : "py-2 rounded-lg text-gray-500";
+      document.getElementById("authTabSignup").className = isSignup
+        ? "py-2 rounded-lg bg-white text-purple-700 shadow-sm"
+        : "py-2 rounded-lg text-gray-500";
+      document.getElementById("authSubmitBtn").textContent = isSignup ? "Create Account" : "Login to Hayo";
+    }
+
+    function togglePassword() {
+      const input = document.getElementById("authPassword");
+      const icon = document.getElementById("pwEyeIcon");
+      const show = input.type === "password";
+      input.type = show ? "text" : "password";
+      icon.className = show ? "fa-regular fa-eye-slash" : "fa-regular fa-eye";
+    }
+
+    function showAuthScreen() {
+      document.getElementById("authView").classList.remove("hidden");
+      document.getElementById("appShell").classList.add("hidden");
+    }
+
+    function showAppScreen() {
+      document.getElementById("authView").classList.add("hidden");
+      document.getElementById("appShell").classList.remove("hidden");
+    }
+
+    function setFallbackImg(img, label) {
+      img.style.display = "none";
+      const box = document.createElement("div");
+      box.className = "w-full h-full flex items-center justify-center text-white font-extrabold text-sm bg-purple-900";
+      box.textContent = label || "HAYO";
+      img.parentElement.prepend(box);
+    }
+
+    function updateStatusUI(statusText, role = "user", ok = false) {
+      const bar = document.getElementById("sbStatusBar");
+      const txt = document.getElementById("sbStatusText");
+      const badge = document.getElementById("sbRoleBadge");
+      const adminBtn = document.getElementById("adminEntryBtn");
+      txt.textContent = statusText;
+      badge.textContent = role;
+      bar.className = ok
+        ? "px-3 py-1.5 text-[11px] font-semibold bg-emerald-50 text-emerald-900 border-b border-emerald-200 flex items-center justify-between"
+        : "px-3 py-1.5 text-[11px] font-semibold bg-amber-50 text-amber-900 border-b border-amber-200 flex items-center justify-between";
+      if (adminBtn) {
+        adminBtn.classList.toggle("hidden", role !== "admin");
+        adminBtn.classList.toggle("flex", role === "admin");
+      }
+    }
+
+    function renderProfileUI() {
+      const isAnon = !!currentUser?.is_anonymous;
+      const name = currentProfile?.username || currentUser?.user_metadata?.username || (isAnon ? "Guest User" : "Hayo User");
+      document.getElementById("profileUsername").textContent = name;
+      document.getElementById("profileAvatar").textContent = name.charAt(0).toUpperCase();
+      document.getElementById("profileEmail").textContent = isAnon ? "Guest Account" : (currentUser?.email || "");
+      document.getElementById("profileUid").textContent = "ID: " + (currentUser?.id || "").slice(0, 8);
+      document.getElementById("profileTypeBadge").textContent = isAnon ? "Guest" : (currentProfile?.role === "admin" ? "Admin" : "Member");
+      document.getElementById("profileDiamonds").textContent = currentProfile?.diamonds ?? 2500;
+      document.getElementById("profileRuby").textContent = currentProfile?.ruby ?? 0;
+      updateStatusUI("Supabase Connected (" + name + ")", currentProfile?.role || "user", true);
+    }
+
+    async function syncProfile(user) {
+      if (!user) {
+        currentProfile = null;
+        return null;
+      }
+      // Try fetching with role; fallback cleanly if role column hasn't been added yet
+      let { data, error } = await sb
+        .from("profiles")
+        .select("id, username, diamonds, ruby, role")
+        .eq("id", user.id)
+        .single();
+
+      if (error && error.message && error.message.toLowerCase().includes("role")) {
+        const retry = await sb
+          .from("profiles")
+          .select("id, username, diamonds, ruby")
+          .eq("id", user.id)
+          .single();
+        data = retry.data ? { ...retry.data, role: "user" } : null;
+        error = retry.error;
+      }
+
+      if (error) {
+        console.warn("Profile fetch warning:", error.message);
+        currentProfile = null;
+        renderProfileUI();
+        updateStatusUI("Logged In (Profile row missing / trigger pending)", "user", false);
+        return null;
+      }
+
+      currentProfile = data;
+      renderProfileUI();
+      return data;
+    }
+
+    async function handleAuthSubmit(e) {
+      e.preventDefault();
+      clearAuthMsg();
+      const email = document.getElementById("authEmail").value.trim();
+      const password = document.getElementById("authPassword").value;
+      const username = document.getElementById("authUsername").value.trim();
+      const btn = document.getElementById("authSubmitBtn");
+
+      btn.disabled = true;
+      btn.textContent = "Please wait...";
+
+      try {
+        if (authMode === "signup") {
+          const { data, error } = await sb.auth.signUp({
+            email,
+            password,
+            options: { data: { username: username || email.split("@")[0] } }
+          });
+          if (error) {
+            setAuthMsg(error.message);
+          } else if (data.session) {
+            currentUser = data.user;
+            showAppScreen();
+            await syncProfile(currentUser);
+            showToast("Account created & logged in!");
+          } else {
+            setAuthMsg("Account created! Check your email to confirm, then login.", true);
+            switchAuthMode("login");
+          }
+        } else {
+          const { data, error } = await sb.auth.signInWithPassword({ email, password });
+          if (error) {
+            setAuthMsg(error.message);
+          } else {
+            currentUser = data.user;
+            showAppScreen();
+            await syncProfile(currentUser);
+            showToast("Welcome back!");
+          }
+        }
+      } catch (err) {
+        setAuthMsg(err.message || "Authentication error");
+      } finally {
+        btn.disabled = false;
+        btn.textContent = authMode === "signup" ? "Create Account" : "Login to Hayo";
+      }
+    }
+
+    async function loginAsGuest() {
+      clearAuthMsg();
+      const btn = document.getElementById("guestBtn");
+      btn.disabled = true;
+      const { data, error } = await sb.auth.signInAnonymously();
+      btn.disabled = false;
+      if (error) {
+        setAuthMsg("Guest login error: " + error.message);
+        return;
+      }
+      currentUser = data.user;
+      showAppScreen();
+      await syncProfile(currentUser);
+      showToast("Logged in as Guest");
+    }
+
+    async function signOutHayo() {
+      await sb.auth.signOut();
+      currentUser = null;
+      currentProfile = null;
+      showAuthScreen();
+      showToast("Logged out");
+    }
+
+    async function initHayoAuth() {
+      const { data: { session } } = await sb.auth.getSession();
+      if (session && session.user) {
+        currentUser = session.user;
+        showAppScreen();
+        await syncProfile(currentUser);
+      } else {
+        showAuthScreen();
+      }
+
+      sb.auth.onAuthStateChange(async (_event, newSession) => {
+        currentUser = newSession?.user ?? null;
+        if (currentUser) {
+          showAppScreen();
+          await syncProfile(currentUser);
+        } else {
+          showAuthScreen();
+        }
+      });
+    }
+
+    function openAdminHook() {
+      if (currentProfile?.role !== "admin") {
+        return showToast("Admin access required");
+      }
+      showToast("Admin hook ready — panel can be mounted here");
+    }
+
+    function showNav(view) {
+      ["home", "square", "message", "profile"].forEach(v => {
+        const el = document.getElementById(v + "View");
+        if (el) el.classList.toggle("hidden", v !== view);
+      });
+      document.querySelectorAll(".nav-btn").forEach(btn => {
+        const active = btn.dataset.nav === view;
+        btn.classList.toggle("text-gray-900", active);
+        btn.classList.toggle("font-bold", active);
+        btn.classList.toggle("text-gray-400", !active);
+      });
+    }
+
+    function switchTopTab(tab, el) {
+      document.querySelectorAll(".top-tab").forEach(b => b.classList.remove("text-white", "text-[18px]", "font-extrabold"));
+      el.classList.add("text-white", "text-[18px]", "font-extrabold");
+      showToast(tab);
+    }
+
+    function toggleSearchBar() {
+      document.getElementById("searchWrap").classList.toggle("hidden");
+    }
+
+    function clearSearch() {
+      document.getElementById("searchInput").value = "";
+      renderRooms();
+    }
+
+    function filterRooms(cat, el) {
+      currentCategory = cat;
+      document.querySelectorAll(".cat-btn").forEach(b => b.classList.remove("text-gray-900", "font-bold", "border-b-2", "border-gray-900"));
+      el.classList.add("text-gray-900", "font-bold", "border-b-2", "border-gray-900");
+      renderRooms();
+    }
+
+    const demoRooms = [
+      { id: "r1", title: "Dil Se Baatein", tag: "Dating", count: 94 },
+      { id: "r2", title: "Singing Arena", tag: "Talent Show", count: 142 },
+      { id: "r3", title: "Ludo & Chill", tag: "Game", count: 67 },
+      { id: "r4", title: "Midnight Vibes", tag: "Party", count: 215 },
+      { id: "r5", title: "Desi Parivaar", tag: "Family", count: 88 },
+      { id: "r6", title: "Open Mic", tag: "Others", count: 43 }
+    ];
+
+    function renderRooms() {
+      const q = (document.getElementById("searchInput")?.value || "").toLowerCase();
+      const grid = document.getElementById("roomGrid");
+      const list = demoRooms.filter(r =>
+        (currentCategory === "All" || currentCategory === "Joined" || r.tag === currentCategory) &&
+        (!q || r.title.toLowerCase().includes(q) || r.tag.toLowerCase().includes(q))
+      );
+      grid.innerHTML = list.map(r => `
+        <div class="room-card h-28" onclick="enterRoom('${r.title}','${r.tag}',${r.count})">
+          <div class="w-full h-full room-bg-purple"></div>
+          <div class="card-overlay"></div>
+          <div class="absolute top-1.5 right-1.5 bg-black/60 text-white text-[9px] px-1.5 py-0.5 rounded-full">${r.count}</div>
+          <div class="absolute bottom-1.5 left-1.5 right-1.5 text-white">
+            <div class="text-[9px] text-amber-300 font-bold">${r.tag}</div>
+            <div class="text-[11px] font-bold truncate">${r.title}</div>
+          </div>
+        </div>
+      `).join("");
+    }
+
+    function enterRoom(title, tag, count) { showToast(`Joining ${title} (${count})`); }
+    function enterRoomById(id) { showToast(`Opening ${id}`); }
+    function openCreateSheet() { showToast("Create Room"); }
+    function openCreateMyRoom() { showToast("Starting My Room"); }
+    function openModal() { showToast("Wealth Leaderboard"); }
+    function switchSquareTab(t) { showToast(t); }
+    function markAllRead() { showToast("All messages read"); }
+    function topUpDiamonds() { showToast("Use admin_adjust_diamonds or top-up flow"); }
+    function topUpRuby() { showToast("Ruby top-up pending"); }
+
+    renderRooms();
+    initHayoAuth();
+  </script>
+</body>
+</html>
